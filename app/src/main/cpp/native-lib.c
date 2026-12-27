@@ -6,6 +6,9 @@
 #include "inlinehook_check.h"
 #include "plt_check.h"
 #include "riskmem_check.h"
+#include "dbi_check.h"
+#include "poirot_check.h"
+#include "kernel_su_check.h"
 
 JNIEXPORT jint JNICALL NativeDetectLib(JNIEnv *env, jclass clazz, jstring libName) {
     const char *lib = (*env)->GetStringUTFChars(env, libName, NULL);
@@ -34,6 +37,24 @@ JNIEXPORT jint JNICALL NativeDetectSeccomp(JNIEnv *env, jclass clazz) {
     return check_seccomp_filter();
 }
 
+JNIEXPORT jint JNICALL NativeDetectDbiTrace(JNIEnv *env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    return check_dbi_trace();
+}
+
+JNIEXPORT jint JNICALL NativeDetectPoirotHook(JNIEnv *env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    return check_poirot_hook();
+}
+
+JNIEXPORT jint JNICALL NativeDetectKernelSu(JNIEnv *env, jclass clazz) {
+    (void)env;
+    (void)clazz;
+    return check_kernel_su_selinux();
+}
+
 JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
     JNIEnv* env = NULL;
     if ((*vm)->GetEnv(vm, (void**)&env, JNI_VERSION_1_6) != JNI_OK) {
@@ -49,6 +70,9 @@ JNIEXPORT jint JNI_OnLoad(JavaVM* vm, void* reserved) {
         {"Func4", "()I", (void *)NativeDetectSeccomp},
         {"Func5", "()I", (void *)NativeDetectPltHook},
         {"Func6", "()I", (void *)NativeDetectHookFrame},
+        {"Func7", "()I", (void *)NativeDetectDbiTrace},
+        {"Func8", "()I", (void *)NativeDetectPoirotHook},
+        {"Func9", "()I", (void *)NativeDetectKernelSu},
     };
     if ((*env)->RegisterNatives(env, clazz, methods, sizeof(methods)/sizeof(methods[0])) < 0) {
         (*env)->DeleteLocalRef(env, clazz);

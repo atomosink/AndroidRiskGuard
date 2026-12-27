@@ -1,6 +1,7 @@
 package io.github.atomosink.riskdetector;
 
 import android.app.*;
+import android.content.*;
 import android.graphics.*;
 import android.os.*;
 import android.text.*;
@@ -8,11 +9,13 @@ import android.text.style.*;
 import android.view.*;
 import android.widget.*;
 import java.nio.charset.*;
+import java.util.concurrent.*;
 
 public class Main extends Activity {
 
     private static final String STR_TRUE = getHiddenString(bytes(0x74, 0x72, 0x75, 0x65));
     private static final String STR_FALSE = getHiddenString(bytes(0x66, 0x61, 0x6C, 0x73, 0x65));
+    private static final String STR_UNKNOWN = getHiddenString(bytes(0x55, 0x6E, 0x6B, 0x6E, 0x6F, 0x77, 0x6E));
 
     static {
          System.loadLibrary("riskdetector");
@@ -23,6 +26,9 @@ public class Main extends Activity {
     public native int Func4();
     public native int Func5();
     public native int Func6();
+    public native int Func7();
+    public native int Func8();
+    public static native int Func9();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -34,7 +40,9 @@ public class Main extends Activity {
         mark.setTypeface(Typeface.MONOSPACE);
         mark.setTextSize(16);
         layout.addView(mark);
-        setContentView(layout);
+        ScrollView scrollView = new ScrollView(this);
+        scrollView.addView(layout);
+        setContentView(scrollView);
         new Thread(() -> StartDetection(mark)).start();
     }
 
@@ -45,6 +53,14 @@ public class Main extends Activity {
         int SeccompStatus = Func4();
         int PltHookStatus = Func5();
         int HookFrameStatus = Func6();
+        int DbiTraceStatus = Func7();
+        int PoirotHookStatus = Func8();
+        long[] preloadElapsed = {0};
+        int KernelSuStatus = queryKernelSuSelinux(preloadElapsed);
+        if (KernelSuStatus != -1 && (preloadElapsed[0] <= 0 || SystemClock.elapsedRealtime() - preloadElapsed[0] > 5000L)) {
+           KernelSuStatus = -1;
+        }
+        final int KernelSuResult = KernelSuStatus;
         runOnUiThread(() -> {
             SpannableStringBuilder sb = new SpannableStringBuilder();
             appendWithHeader(sb, "Hook Detection:");
@@ -72,13 +88,87 @@ public class Main extends Activity {
                 "ByteHook：",
                 getBoolStr(HookFrameStatus == 2),
                 HookFrameStatus == 2);
+            appendWithHeader(sb, "Poirot Detection:");
+            appendResult(sb,
+                "Shadow：",
+                getBoolStr((PoirotHookStatus & 1) != 0),
+                (PoirotHookStatus & 1) != 0);
+            appendResult(sb,
+                "Redirect：",
+                getBoolStr((PoirotHookStatus & 2) != 0),
+                (PoirotHookStatus & 2) != 0);
+            appendResult(sb,
+                "HWPoint：",
+                getBoolStr((PoirotHookStatus & 4) != 0),
+                (PoirotHookStatus & 4) != 0);
+            appendWithHeader(sb, "DBI Detection:");
+            appendResult(sb,
+                "DBI Trace：",
+                getBoolStr(DbiTraceStatus == 1),
+                DbiTraceStatus == 1);
             appendWithHeader(sb, "Seccomp Detection：");
             appendResult(sb,
                 "Seccomp：",
                 getBoolStr(SeccompStatus == 1),
                 SeccompStatus == 1);
+            appendWithHeader(sb, "KernelSU Detection:");
+            appendResult(sb,
+                "KernelSU：",
+                getStatusStr(KernelSuResult),
+                KernelSuResult == 1);
             mark.setText(sb);
         });
+    }
+
+    private int queryKernelSuSelinux(long[] preloadElapsed) {
+        if (Build.VERSION.SDK_INT < 29) return -1;
+
+        final CountDownLatch latch = new CountDownLatch(1);
+        final int[] result = {-1};
+        final ServiceConnection connection = new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder service) {
+                Parcel data = Parcel.obtain();
+                Parcel reply = Parcel.obtain();
+                try {
+                    service.transact(KsuProbeService.TRANSACTION_GET_RESULT, data, reply, 0);
+                    result[0] = reply.readInt();
+                    if (preloadElapsed != null && preloadElapsed.length > 0) {
+                        preloadElapsed[0] = reply.readLong();
+                    }
+                } catch (Throwable ignored) {
+                } finally {
+                    data.recycle();
+                    reply.recycle();
+                }
+                try {
+                    unbindService(this);
+                } catch (Throwable ignored) {
+                }
+                latch.countDown();
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+                latch.countDown();
+            }
+        };
+
+        try {
+            if (!bindService(new Intent(this, KsuProbeService.class), connection, Context.BIND_AUTO_CREATE)) {
+                return -1;
+            }
+            if (!latch.await(8, TimeUnit.SECONDS)) {
+                try {
+                    unbindService(connection);
+                } catch (Throwable ignored) {
+                }
+                return -1;
+            }
+        } catch (Throwable ignored) {
+            return -1;
+        }
+        return result[0];
     }
 
     private static String getHiddenString(byte[] bytes) {
@@ -87,6 +177,10 @@ public class Main extends Activity {
 
     private static String getBoolStr(boolean value) {
         return value ? STR_TRUE : STR_FALSE;
+    }
+
+    private static String getStatusStr(int value) {
+        return value == 1 ? STR_TRUE : value == 0 ? STR_FALSE : STR_UNKNOWN;
     }
 
     private static byte[] bytes(int... values) {

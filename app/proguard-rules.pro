@@ -29,6 +29,9 @@
 -keep public class * extends android.app.Activity
 -keep public class * extends android.app.Application
 -keep public class * extends android.app.Service
+-keep public class io.github.atomosink.riskdetector.KsuZygotePreload { *; }
+-keep public class io.github.atomosink.riskdetector.KsuProbeService { *; }
+-keep class io.github.atomosink.riskdetector.KsuProbeState { *; }
 -keep public class * extends android.content.BroadcastReceiver
 -keep public class * extends android.content.ContentProvider
 -keep public class * extends android.app.backup.BackupAgentHelper
